@@ -32,6 +32,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+                val crashPrefs = getSharedPreferences("crash", MODE_PRIVATE)
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            crashPrefs.edit().putString("log", android.util.Log.getStackTraceString(e)).commit()
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
         setContentView(R.layout.activity_main)
         status = findViewById(R.id.status)
         btnEnable = findViewById(R.id.btnEnable)
@@ -46,6 +51,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
+        }
+                crashPrefs.getString("log", null)?.let { log ->
+            AlertDialog.Builder(this)
+                .setTitle("Last crash")
+                .setMessage(log.take(1500))
+                .setPositiveButton("OK") { _, _ -> crashPrefs.edit().remove("log").apply() }
+                .show()
         }
 
         btnEnable.setOnClickListener {
