@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.NitroPulse" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">#0E1116</item>
+        <item name="android:statusBarColor">#0E1116</item>
+        <item name="colorPrimary">#00E5FF</item>
+        <item name="colorOnPrimary">#001417</item>
+    </style>
+</resources>
