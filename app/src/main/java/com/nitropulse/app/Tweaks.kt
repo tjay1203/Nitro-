@@ -86,13 +86,17 @@ object Tweaks {
                 report += "✓ Animations restored"
             } catch (ex: Exception) { report += "✗ Animations restore failed" }
         }
-        if (hasSystemWrite(ctx)) {
-            try {
-                Settings.System.putFloat(cr, "min_refresh_rate", p.getFloat("prev_min", 0f))
-                Settings.System.putFloat(cr, "peak_refresh_rate", p.getFloat("prev_peak", 120f))
-                report += "✓ Refresh rate restored"
-            } catch (ex: Exception) { report += "✗ Refresh rate restore failed" }
-        }
+                if (hasSystemWrite(ctx)) {
+            val tried = mutableListOf<String>()
+            fun trySet(name: String, block: () -> Unit) {
+                try { block(); tried += "✓ $name" }
+                catch (ex: Exception) { tried += "✗ $name (${ex.javaClass.simpleName})" }
+            }
+            trySet("min") { Settings.System.putFloat(cr, "min_refresh_rate", 120f) }
+            trySet("peak") { Settings.System.putFloat(cr, "peak_refresh_rate", 120f) }
+            trySet("user") { Settings.System.putInt(cr, "user_refresh_rate", 120) }
+            report += "120Hz attempts: " + tried.joinToString(", ")
+        } else report += "✗ 120Hz skipped (grant 'Modify system settings' in Setup)"
         if (hasDnd(ctx)) {
             try {
                 val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
