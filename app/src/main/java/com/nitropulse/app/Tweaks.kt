@@ -16,14 +16,16 @@ object Tweaks {
         "window_animation_scale", "transition_animation_scale", "animator_duration_scale"
     )
 
-    fun hasSecure(ctx: Context) =
+    fun hasSecure(ctx: Context) = try {
         ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+    } catch (e: Exception) { false }
 
-    fun hasSystemWrite(ctx: Context) = Settings.System.canWrite(ctx)
+    fun hasSystemWrite(ctx: Context) = try { Settings.System.canWrite(ctx) } catch (e: Exception) { false }
 
-    fun hasDnd(ctx: Context) =
+    fun hasDnd(ctx: Context) = try {
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .isNotificationPolicyAccessGranted
+    } catch (e: Exception) { false }
 
     fun isActive(ctx: Context) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("active", false)
@@ -32,34 +34,44 @@ object Tweaks {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cr = ctx.contentResolver
         val report = mutableListOf<String>()
-        val e = p.edit()
+        val first = !isActive(ctx)
 
         if (hasSecure(ctx)) {
-            ANIM_KEYS.forEach { k ->
-                if (!isActive(ctx)) e.putString("prev_$k", Settings.Global.getString(cr, k) ?: "1.0")
-                Settings.Global.putString(cr, k, "0.5")
-            }
-            report += "✓ Animations set to 0.5x"
+            try {
+                val e = p.edit()
+                ANIM_KEYS.forEach { k ->
+                    if (first) e.putString("prev_$k", Settings.Global.getString(cr, k) ?: "1.0")
+                    Settings.Global.putString(cr, k, "0.5")
+                }
+                e.apply()
+                report += "✓ Animations set to 0.5x"
+            } catch (ex: Exception) { report += "✗ Animations failed: ${ex.javaClass.simpleName}" }
         } else report += "✗ Animations skipped (run the adb command in Setup)"
 
         if (hasSystemWrite(ctx)) {
-            if (!isActive(ctx)) {
-                e.putFloat("prev_min", Settings.System.getFloat(cr, "min_refresh_rate", 0f))
-                e.putFloat("prev_peak", Settings.System.getFloat(cr, "peak_refresh_rate", 120f))
-            }
-            Settings.System.putFloat(cr, "min_refresh_rate", 120f)
-            Settings.System.putFloat(cr, "peak_refresh_rate", 120f)
-            report += "✓ 120Hz requested (HyperOS may override; also set 120Hz in Display settings)"
+            try {
+                if (first) {
+                    p.edit()
+                        .putFloat("prev_min", Settings.System.getFloat(cr, "min_refresh_rate", 0f))
+                        .putFloat("prev_peak", Settings.System.getFloat(cr, "peak_refresh_rate", 120f))
+                        .apply()
+                }
+                Settings.System.putFloat(cr, "min_refresh_rate", 120f)
+                Settings.System.putFloat(cr, "peak_refresh_rate", 120f)
+                report += "✓ 120Hz requested (also set 120Hz in Display settings)"
+            } catch (ex: Exception) { report += "✗ 120Hz failed: ${ex.javaClass.simpleName}" }
         } else report += "✗ 120Hz skipped (grant 'Modify system settings' in Setup)"
 
         if (hasDnd(ctx)) {
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (!isActive(ctx)) e.putInt("prev_dnd", nm.currentInterruptionFilter)
-            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            report += "✓ Do Not Disturb on"
+            try {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (first) p.edit().putInt("prev_dnd", nm.currentInterruptionFilter).apply()
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                report += "✓ Do Not Disturb on"
+            } catch (ex: Exception) { report += "✗ Do Not Disturb failed: ${ex.javaClass.simpleName}" }
         } else report += "✗ Do Not Disturb skipped (grant access in Setup)"
 
-        e.putBoolean("active", true).apply()
+        p.edit().putBoolean("active", true).apply()
         return report
     }
 
@@ -69,26 +81,32 @@ object Tweaks {
         val report = mutableListOf<String>()
 
         if (hasSecure(ctx)) {
-            ANIM_KEYS.forEach { k -> Settings.Global.putString(cr, k, p.getString("prev_$k", "1.0")) }
-            report += "✓ Animations restored"
+            try {
+                ANIM_KEYS.forEach { k -> Settings.Global.putString(cr, k, p.getString("prev_$k", "1.0")) }
+                report += "✓ Animations restored"
+            } catch (ex: Exception) { report += "✗ Animations restore failed" }
         }
         if (hasSystemWrite(ctx)) {
-            Settings.System.putFloat(cr, "min_refresh_rate", p.getFloat("prev_min", 0f))
-            Settings.System.putFloat(cr, "peak_refresh_rate", p.getFloat("prev_peak", 120f))
-            report += "✓ Refresh rate restored"
+            try {
+                Settings.System.putFloat(cr, "min_refresh_rate", p.getFloat("prev_min", 0f))
+                Settings.System.putFloat(cr, "peak_refresh_rate", p.getFloat("prev_peak", 120f))
+                report += "✓ Refresh rate restored"
+            } catch (ex: Exception) { report += "✗ Refresh rate restore failed" }
         }
         if (hasDnd(ctx)) {
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.setInterruptionFilter(
-                p.getInt("prev_dnd", NotificationManager.INTERRUPTION_FILTER_ALL)
-            )
-            report += "✓ Do Not Disturb restored"
+            try {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.setInterruptionFilter(
+                    p.getInt("prev_dnd", NotificationManager.INTERRUPTION_FILTER_ALL)
+                )
+                report += "✓ Do Not Disturb restored"
+            } catch (ex: Exception) { report += "✗ Do Not Disturb restore failed" }
         }
         p.edit().putBoolean("active", false).apply()
         return report
     }
 
-    fun thermalText(ctx: Context): String {
+    fun thermalText(ctx: Context): String = try {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         val names = listOf("None", "Light", "Moderate", "Severe", "Critical", "Emergency", "Shutdown")
         val s = pm.currentThermalStatus
@@ -96,6 +114,6 @@ object Tweaks {
         val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val temp = (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1) / 10.0
         val warn = if (s >= 2) "  ⚠ throttling likely, let it cool" else ""
-        return "Thermal: $t | Battery: ${"%.1f".format(temp)}°C$warn"
-    }
+        "Thermal: $t | Battery: ${"%.1f".format(temp)}°C$warn"
+    } catch (e: Exception) { "Thermal: unavailable" }
 }
